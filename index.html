@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Horas de estudio</title>
 <meta name="claude:search" content="Contador de horas de estudio para preparar una oposición. Se pone en marcha un cronómetro eligiendo el tema, o se apuntan sesiones a mano, y la página suma las horas de hoy, de la semana y de cada tema. Muestra una cuenta atrás hasta el examen, un gráfico de los últimos 14 días y el historial. Parecido a un fichaje o un time tracker.">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#0b2e59">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Horas">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -70,6 +76,7 @@ form .go{justify-self:start}
 .x{min-height:44px;min-width:44px;padding:0;background:transparent;color:var(--mute);font-size:22px}
 .empty{color:var(--mute);margin:0}
 .more{background:var(--card);color:var(--ink);margin-top:12px}
+.inst{max-width:720px;margin:0 auto 16px;padding:16px;background:var(--card);border-radius:14px;display:grid;gap:10px;justify-items:start;width:calc(100% - 32px)}.inst p{margin:0}
 .sync{font-size:13px;color:var(--mute);text-align:center;padding-bottom:28px}
 #toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:12px;padding:8px 8px 8px 16px;display:none;align-items:center;gap:10px;max-width:calc(100vw - 24px);z-index:9}
 #toast.on{display:flex}#toast button{min-height:40px;padding:0 14px;background:transparent;color:var(--acc);font-size:16px}
@@ -136,6 +143,7 @@ form .go{justify-self:start}
      <label>Horas<input type="number" id="mH" min="0" max="12" value="1" inputmode="numeric"></label>
      <label>Minutos<input type="number" id="mM" min="0" max="59" value="0" inputmode="numeric"></label>
     </div>
+    <label>Hora de inicio (opcional)<input type="time" id="mHi"></label>
     <label>Nota (opcional)<input id="mN" maxlength="140" placeholder="Ej.: clase en la academia"></label>
     <button class="go">Añadir</button>
    </form>
@@ -147,6 +155,7 @@ form .go{justify-self:start}
   <ul class="hist" id="hist"></ul>
   <button class="more" id="more" hidden>Ver más</button>
  </div></section>
+ <div class="inst" id="inst" hidden><p id="instTxt"></p><button class="go" id="instBtn" hidden>Instalar en el móvil</button></div>
  <p class="sync" id="sync">Guardado en este navegador</p>
 </main>
 <div id="toast" role="status"><span id="toastTxt"></span><button id="toastBtn">Deshacer</button></div>
@@ -162,6 +171,7 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const pad=n=>String(n).padStart(2,"0");
 const ymd=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
 const parse=s=>{const[a,b,c]=s.split("-").map(Number);return new Date(a,b-1,c)};
+const hora=ms=>{const d=new Date(ms);return pad(d.getHours())+":"+pad(d.getMinutes())};
 const hm=seg=>{const m=Math.round(seg/60),h=Math.floor(m/60),r=m%60;return h?(r?h+" h "+r+" min":h+" h"):r+" min"};
 const hcorto=seg=>{const h=seg/3600;return (h>=10?Math.round(h):Math.round(h*10)/10).toString().replace(".",",")+" h"};
 
@@ -196,21 +206,23 @@ function reloj(){
 }
 $("botones").addEventListener("click",e=>{
  const a=e.target.closest("button")?.dataset.a;if(!a)return;
- if(a==="go"){S.timer.start=Date.now();S.timer.tema=$("tema").value}
+ if(a==="go"){if(S.timer.first==null)S.timer.first=Date.now();S.timer.start=Date.now();S.timer.tema=$("tema").value}
  if(a==="pausa"&&corriendo()){S.timer.acc+=Date.now()-S.timer.start;S.timer.start=null}
  if(a==="fin"){
   if(corriendo()){S.timer.acc+=Date.now()-S.timer.start;S.timer.start=null}
+  S.timer.end=Date.now();
   const min=Math.max(1,Math.round(S.timer.acc/60000));
-  $("finTxt").textContent="Sesión de "+NOMBRE[S.timer.tema]+": "+hm(S.timer.acc/1000);
+  $("finTxt").textContent=NOMBRE[S.timer.tema]+": "+hm(S.timer.acc/1000)+(S.timer.first?" (de "+hora(S.timer.first)+" a "+hora(S.timer.end)+")":"");
   $("finMin").value=min;$("finNota").value="";$("fin").hidden=false;
  }
  guardaTimer();botones();reloj();
 });
-function resetTimer(){S.timer.acc=0;S.timer.start=null;$("fin").hidden=true;guardaTimer();botones();reloj()}
+function resetTimer(){S.timer.acc=0;S.timer.start=null;S.timer.first=null;S.timer.end=null;$("fin").hidden=true;guardaTimer();botones();reloj()}
 $("finOk").addEventListener("click",()=>{
  const min=Math.min(720,Math.max(1,parseInt($("finMin").value,10)||0));
  const seg=min*60;
- nueva({tema:S.timer.tema,seg,f:hoyS(),ini:Date.now()-seg*1000,nota:$("finNota").value.trim()});
+ const fin=S.timer.end||Date.now(),ini=S.timer.first||fin-seg*1000;
+ nueva({tema:S.timer.tema,seg,f:ymd(new Date(ini)),ini,fin,nota:$("finNota").value.trim()});
  resetTimer();aviso("Sesión guardada: "+hm(seg),null);
 });
 $("finNo").addEventListener("click",resetTimer);
@@ -237,8 +249,10 @@ $("fm").addEventListener("submit",e=>{
  const f=$("mF").value,seg=((parseInt($("mH").value,10)||0)*60+(parseInt($("mM").value,10)||0))*60;
  if(!f||seg<=0){aviso("Pon una duración mayor que cero",null);return}
  if(f>hoyS()){aviso("La fecha no puede ser futura",null);return}
- const d=parse(f);d.setHours(12);
- nueva({tema:$("mT").value,seg,f,ini:d.getTime(),nota:$("mN").value.trim()});
+ const d=parse(f),hi=$("mHi").value;
+ if(hi){const[h,m]=hi.split(":").map(Number);d.setHours(h,m)}else d.setHours(12);
+ const ses={tema:$("mT").value,seg,f,ini:d.getTime(),nota:$("mN").value.trim()};if(hi)ses.fin=ses.ini+seg*1000;
+ nueva(ses);$("mHi").value="";
  $("mN").value="";aviso("Añadida: "+hm(seg)+" el "+d.toLocaleDateString("es-ES",{day:"numeric",month:"short"}),null);
 });
 $("meta").addEventListener("change",()=>{
@@ -291,7 +305,7 @@ function pinta(){
  lista.sort((a,b)=>a.f<b.f?1:a.f>b.f?-1:(b.ini||0)-(a.ini||0));
  $("hist").innerHTML=lista.length?lista.slice(0,limite).map(s=>{
   const d=parse(s.f).toLocaleDateString("es-ES",{weekday:"short",day:"numeric",month:"short"});
-  return `<li><span><span class="d">${esc(d)}</span><br>${esc(NOMBRE[s.tema]||s.tema)}</span><span class="t">${hm(s.seg)}</span><button class="x" data-id="${esc(s.id)}" aria-label="Borrar sesión">×</button>${s.nota?`<span class="n">${esc(s.nota)}</span>`:""}</li>`}).join(""):'<li><p class="empty">Aún no hay sesiones. Pulsa «Empezar a estudiar» o apunta una a mano.</p></li>';
+  return `<li><span><span class="d">${esc(d)}${s.fin?" · "+hora(s.ini)+"–"+hora(s.fin):""}</span><br>${esc(NOMBRE[s.tema]||s.tema)}</span><span class="t">${hm(s.seg)}</span><button class="x" data-id="${esc(s.id)}" aria-label="Borrar sesión">×</button>${s.nota?`<span class="n">${esc(s.nota)}</span>`:""}</li>`}).join(""):'<li><p class="empty">Aún no hay sesiones. Pulsa «Empezar a estudiar» o apunta una a mano.</p></li>';
  $("more").hidden=lista.length<=limite;
 }
 
@@ -303,7 +317,7 @@ function onSnap(snap){
  for(const id of Object.keys(S.pend)){if(rem[id])delete S.pend[id];else if(S.ses[id]){rem[id]=S.ses[id];if(!cache)sube(id)}else delete S.pend[id]}
  for(const id of Object.keys(S.dels)){if(rem[id]){delete rem[id];if(!cache)borraRemoto(id)}else if(!cache)delete S.dels[id]}
  S.ses=rem;
- if(tim&&(tim.upd||0)>(S.timer.upd||0)){S.timer={tema:tim.tema||"1",start:tim.start??null,acc:tim.acc||0,upd:tim.upd};$("tema").value=S.timer.tema}
+ if(tim&&(tim.upd||0)>(S.timer.upd||0)){S.timer={tema:tim.tema||"1",start:tim.start??null,acc:tim.acc||0,upd:tim.upd,first:tim.first??null,end:tim.end??null};$("tema").value=S.timer.tema}
  else if(!cache&&(S.timer.upd||0)>((tim&&tim.upd)||0))col.doc("timer").set({...S.timer}).catch(()=>{});
  if(aj&&(aj.upd||0)>(S.metaUpd||0)){S.meta=aj.meta||10;S.metaUpd=aj.upd;$("meta").value=S.meta}
  save();pinta();botones();reloj();
@@ -320,6 +334,16 @@ function onSnap(snap){
   col.onSnapshot(onSnap,()=>{$("sync").textContent="Sin conexión: se guarda en este navegador y se sincroniza al volver"});
  }catch(e){$("sync").textContent="Guardado solo en este navegador"}
 })();
+
+/* ---------- instalar como app ---------- */
+const sola=matchMedia("(display-mode: standalone)").matches||navigator.standalone;
+const github=/github\.io$/.test(location.hostname);
+if(github&&"serviceWorker" in navigator){navigator.serviceWorker.register("sw.js").catch(()=>{})}
+let pedido=null;
+addEventListener("beforeinstallprompt",e=>{e.preventDefault();pedido=e;if(sola)return;$("inst").hidden=false;$("instTxt").textContent="Instálala y tendrás su icono en el móvil, como cualquier app.";$("instBtn").hidden=false});
+$("instBtn").addEventListener("click",async()=>{if(!pedido)return;pedido.prompt();try{await pedido.userChoice}catch(e){}pedido=null;$("inst").hidden=true});
+addEventListener("appinstalled",()=>{$("inst").hidden=true});
+if(github&&!sola&&/iphone|ipad|ipod/i.test(navigator.userAgent)){$("inst").hidden=false;$("instTxt").textContent="Para instalarla en el iPhone: toca Compartir (el cuadrado con la flecha) y luego «Añadir a pantalla de inicio». Tiene que ser en Safari."}
 
 pinta();botones();reloj();
 }
